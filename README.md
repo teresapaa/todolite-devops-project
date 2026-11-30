@@ -141,6 +141,14 @@ python flagctl.py report                          # success + guardrail metrics 
   **GitHub → Settings → Environments → production** and injected as environment
   variables by `.github/workflows/ci.yml`.
 - The app refuses to start without these values (no hardcoded fallback).
+- First-time setup (repo owner only, collaborators cannot see Settings):
+  1. Settings → Environments → **New environment** → `production`
+     (Deployment branches: *Selected branches* → `main`).
+  2. Add the three environment secrets above. Never paste the values in issues,
+     PRs or chat.
+  3. Re-run the latest CI run on `main`: `secrets-smoke-test` turns green.
+  If a secret is missing, the job stops with a "Missing production secrets"
+  error that names it.
 - Secret scanning with push protection is enabled: commits containing tokens are blocked.
 
 ## Project workflow
