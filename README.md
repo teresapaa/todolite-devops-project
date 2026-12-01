@@ -106,8 +106,10 @@ enabled kill switch and a 0–100 rollout percentage. Bucketing is sticky:
 flags in todo routes, and the UI only receives feature state for the current
 user.
 
-Who gets a feature is decided on the server by `authz.feature_enabled()`, in
-this order:
+Who gets a feature is decided by one pure function, `authz.feature_state()`.
+The server (`authz.feature_enabled()`) and the operator tool (`flagctl.py`)
+both call it, so they cannot disagree. A deactivated account is always off;
+otherwise the order is:
 
 1. **Kill switch:** with `enabled: false` the feature is off for everyone,
    admins included.
@@ -135,11 +137,14 @@ Flagged state stays in the database while the flag is OFF, so switching back los
 
 ```bash
 python flagctl.py status                          # config + ON/OFF per user (sticky bucket)
-python flagctl.py set priority_flag --rollout 20  # gradual rollout
+python flagctl.py plan priority_flag --rollout 70 # who would flip; writes nothing
+python flagctl.py set priority_flag --rollout 20  # gradual rollout (refuses to go down)
 python flagctl.py set priority_flag --on          # enable (keeps rollout)
 python flagctl.py kill priority_flag              # kill switch: OFF for everyone
 python flagctl.py report                          # success + guardrail metrics per variant
 ```
+
+`plan` is read-only. `set` refuses to lower a rollout unless you pass `--allow-shrink`, because a lower percentage turns users OFF and a sticky rollout is only supposed to add people. Run `plan` first so the diff is in the PR, not a surprise after merge.
 
 - `flags.json` is re-read on every request: changes apply without a restart.
 - Emergency kill switch without touching the file: `FLAGS_KILL=priority_flag,empty_state_nudge`

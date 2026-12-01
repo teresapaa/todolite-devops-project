@@ -45,17 +45,41 @@ def can(permission):
     return user is not None and permission in ROLE_PERMISSIONS.get(user.role, frozenset())
 
 
-def feature_enabled(name):
-    """Decide on the server whether the current user gets a toggled feature.
+FEATURE_ON_STATES = frozenset({"on", "admin"})
 
-    Order: kill switch (off for everyone, admins included) -> role permission ->
-    sticky rollout bucket (skipped by roles with feature:bypass_rollout)."""
+
+def feature_state(flag_name, user, enabled, rollout):
+    """The single rule for who gets a toggled feature. Pure: no request, no file reads.
+
+    enabled must already include the kill switch (FLAGS_KILL), rollout is 0-100.
+    Returns (state, bucket); state is one of
+      'inactive'  deactivated account (the server logs it out)
+      'off'       kill switch or disabled flag (admins included), or outside the bucket
+      'off-role'  the role lacks feature:<flag>
+      'admin'     the role has feature:bypass_rollout and skips the bucket
+      'on'        inside the sticky rollout bucket
+    The server (feature_enabled) and flagctl both call this, so they cannot disagree.
+    """
+    bucket = flags.bucket(flag_name, user.id)
+    if getattr(user, "is_active", True) is False:
+        return "inactive", bucket
+    if not enabled:
+        return "off", bucket
+    perms = ROLE_PERMISSIONS.get(user.role, frozenset())
+    if f"feature:{flag_name}" not in perms:
+        return "off-role", bucket
+    if "feature:bypass_rollout" in perms:
+        return "admin", bucket
+    return ("on" if bucket < rollout else "off"), bucket
+
+
+def feature_enabled(name):
+    """Decide on the server whether the current user gets a toggled feature."""
     user = g.get("user")
-    if user is None or not flags.is_enabled(name) or not can(f"feature:{name}"):
+    if user is None:
         return False
-    if can("feature:bypass_rollout"):
-        return True
-    return flags.is_on(name, user.id)
+    state, _ = feature_state(name, user, flags.is_enabled(name), flags.rollout(name))
+    return state in FEATURE_ON_STATES
 
 
 def login_required(view):

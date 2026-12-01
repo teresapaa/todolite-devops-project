@@ -55,15 +55,18 @@ def is_enabled(flag_name):
     return isinstance(flag, dict) and flag.get("enabled") is True
 
 
-def is_on(flag_name, user_id):
-    """Kill switch + sticky rollout bucket. Role checks live in authz.feature_enabled()."""
-    if not is_enabled(flag_name):
-        return False
+def rollout(flag_name):
+    """The flag's rollout clamped to 0-100. Missing or broken → 0 (fail closed)."""
+    flag = load_flags().get(flag_name)
     try:
-        rollout = max(0, min(100, int(load_flags()[flag_name].get("rollout", 0))))
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bucket(flag_name, user_id) < rollout
+        return max(0, min(100, int(flag.get("rollout", 0))))
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
+
+def is_on(flag_name, user_id):
+    """Kill switch + sticky rollout bucket. Role checks live in authz.feature_state()."""
+    return is_enabled(flag_name) and bucket(flag_name, user_id) < rollout(flag_name)
 
 
 def variant(flag_name, user_id):

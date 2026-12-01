@@ -1,4 +1,5 @@
 """Who may use each toggled feature, decided on the server."""
+from types import SimpleNamespace
 from unittest.mock import patch
 import pytest
 import authz
@@ -60,6 +61,37 @@ def test_rollout_applies_to_users_but_admins_bypass_it(app):
         assert not quick_add_on(user)
         assert priority_sorted(admin)
         assert quick_add_on(admin)
+
+
+def _who(uid=1, role="user", is_active=True):
+    return SimpleNamespace(id=uid, role=role, is_active=is_active)
+
+
+def test_feature_state_is_the_single_rule():
+    """Pure: inactive first, then kill/disabled, then role, then bypass, then bucket."""
+    b = flags.bucket("quick_add", 1)
+    assert authz.feature_state("quick_add", _who(is_active=False), True, 100) == ("inactive", b)
+    assert authz.feature_state("quick_add", _who(role="admin"), False, 100) == ("off", b)
+    assert authz.feature_state("quick_add", _who(role="guest"), True, 100) == ("off-role", b)
+    assert authz.feature_state("quick_add", _who(role="admin"), True, 0) == ("admin", b)
+    assert authz.feature_state("quick_add", _who(), True, b + 1) == ("on", b)
+    assert authz.feature_state("quick_add", _who(), True, b) == ("off", b)
+
+
+@pytest.mark.parametrize("role", ["user", "admin"])
+@pytest.mark.parametrize("enabled,rollout", [(True, 100), (True, 0), (True, 50), (False, 100),
+                                             (True, None)])
+def test_server_and_flagctl_agree(app, role, enabled, rollout):
+    """flagctl's ON/OFF column must match what the server serves, broken rollout included."""
+    import flagctl
+    alice = create_user(app, "alice", role=role)
+    with app.test_request_context("/"), set_flags(enabled=enabled, rollout=rollout):
+        from flask import g
+        from models import User, db
+        g.user = db.session.get(User, alice)
+        for name in authz.FEATURES:
+            server_on = authz.feature_enabled(name)
+            assert flagctl.effective(name, g.user).startswith("ON") is server_on
 
 
 def test_feature_enabled_is_false_without_login(app):
