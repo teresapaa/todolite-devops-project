@@ -60,14 +60,16 @@ def cmd_status(_args):
               "(feature:bypass_rollout),\nbut the kill switch turns the feature off for them too.")
 
 
+def user_state(flag_name, user, enabled, rollout):
+    """authz.feature_state(), the rule the server uses. Imported lazily so commands
+    that never look at users (set, kill) do not import Flask."""
+    from authz import feature_state
+    return feature_state(flag_name, user, enabled, rollout)
+
+
 def effective(name, user):
-    """Same decision as authz.feature_enabled(), for a user outside a request."""
-    enabled = flags.is_enabled(name)
-    try:
-        rollout = max(0, min(100, int(flags.load_flags()[name].get("rollout", 0))))
-    except (KeyError, TypeError, ValueError):
-        enabled, rollout = False, 0
-    state, bucket = user_state(name, user, enabled, rollout)
+    """Same inputs and rule as authz.feature_enabled(), for a user outside a request."""
+    state, bucket = user_state(name, user, flags.is_enabled(name), flags.rollout(name))
     label = f"(b={bucket:02d})"
     if state == "on":
         return f"ON {label}"
@@ -105,37 +107,19 @@ def flag_config(flag_name):
     return cfg.get("enabled") is True, rollout
 
 
-def user_state(flag_name, user, enabled, rollout):
-    """'on', 'off', 'admin', 'off-role' or 'inactive', plus the sticky bucket.
-
-    Same order as the server: a deactivated account counts as logged out,
-    then the kill switch, then the role, then the sticky bucket.
-    """
-    bucket = flags.bucket(flag_name, user.id)
-    if getattr(user, "is_active", True) is False:
-        return "inactive", bucket
-    from authz import ROLE_PERMISSIONS
-    perms = ROLE_PERMISSIONS.get(user.role, frozenset())
-    if flag_name in flags.killed_flags() or not enabled:
-        return "off", bucket
-    if f"feature:{flag_name}" not in perms:
-        return "off-role", bucket
-    if "feature:bypass_rollout" in perms:
-        return "admin", bucket
-    return ("on" if bucket < rollout else "off"), bucket
-
-
 def rollout_preview(flag_name, new_rollout, users):
     """Who would change if the rollout moved to new_rollout. Does not write."""
     current = flag_config(flag_name)
     if current is None:
         return None
     enabled, old = current
+    killed = flag_name in flags.killed_flags()
+    live = enabled and not killed  # what the server sees: FLAGS_KILL overrides the file
     groups = {key: [] for key in (
         "added", "removed", "stay_on", "stay_off", "admins", "no_role", "inactive")}
     for user in users:
-        before, bucket = user_state(flag_name, user, enabled, old)
-        after, _ = user_state(flag_name, user, enabled, new_rollout)
+        before, bucket = user_state(flag_name, user, live, old)
+        after, _ = user_state(flag_name, user, live, new_rollout)
         row = (user, bucket)
         if before == "inactive" or after == "inactive":
             groups["inactive"].append(row)
@@ -154,8 +138,7 @@ def rollout_preview(flag_name, new_rollout, users):
     return {
         "enabled": enabled,
         "old": old,
-        "new": new_rollout,
-        "killed": flag_name in flags.killed_flags(),
+        "killed": killed,
         **groups,
     }
 
@@ -203,10 +186,6 @@ def cmd_set(args):
             sys.exit(f"{args.flag} in flags.json is not an object, refusing to edit it")
         cfg = {"enabled": False, "rollout": 0}
         data[args.flag] = cfg
-    try:
-        old = int(cfg.get("rollout", 0))
-    except (TypeError, ValueError):
-        sys.exit(f"{args.flag} rollout is not an integer, refusing to edit it")
     if args.on:
         cfg["enabled"] = True
     if args.off:
@@ -214,6 +193,12 @@ def cmd_set(args):
     if args.rollout is not None:
         if not 0 <= args.rollout <= 100:
             sys.exit("rollout must be 0-100")
+        # Only parse the stored rollout when we are changing it, so --on/--off and
+        # the kill switch still work on a flag whose rollout was hand-edited badly.
+        try:
+            old = int(cfg.get("rollout", 0))
+        except (TypeError, ValueError):
+            sys.exit(f"{args.flag} rollout is not an integer, refusing to edit it")
         if args.rollout < old and not getattr(args, "allow_shrink", False):
             sys.exit(
                 f"refusing to lower {args.flag} from {old}% to {args.rollout}%.\n"

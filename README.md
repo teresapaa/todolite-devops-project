@@ -89,8 +89,10 @@ enabled kill switch and a 0–100 rollout percentage. Bucketing is sticky:
 flags in todo routes, and the UI only receives feature state for the current
 user.
 
-Who gets a feature is decided on the server by `authz.feature_enabled()`, in
-this order:
+Who gets a feature is decided by one pure function, `authz.feature_state()`.
+The server (`authz.feature_enabled()`) and the operator tool (`flagctl.py`)
+both call it, so they cannot disagree. A deactivated account is always off;
+otherwise the order is:
 
 1. **Kill switch:** with `enabled: false` the feature is off for everyone,
    admins included.

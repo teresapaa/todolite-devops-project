@@ -145,6 +145,25 @@ def test_kill_turns_the_flag_off_and_keeps_the_rollout(flag_file, capsys):
     assert "Kill switch active" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("bad_rollout", [None, "abc", [1]])
+def test_kill_works_when_the_rollout_is_broken(flag_file, capsys, bad_rollout):
+    """The emergency switch must never be blocked by a bad rollout value."""
+    flag_file.write_text(json.dumps({"priority_flag": {"enabled": True, "rollout": bad_rollout}}))
+    flagctl.cmd_kill(SimpleNamespace(flag="priority_flag"))
+    saved = json.loads(flag_file.read_text())["priority_flag"]
+    assert saved == {"enabled": False, "rollout": bad_rollout}
+    assert "Kill switch active" in capsys.readouterr().out
+
+
+def test_set_refuses_to_change_a_broken_rollout(flag_file):
+    flag_file.write_text(json.dumps({"priority_flag": {"enabled": True, "rollout": None}}))
+    before = flag_file.read_text()
+    with pytest.raises(SystemExit, match="not an integer"):
+        flagctl.cmd_set(SimpleNamespace(
+            flag="priority_flag", on=False, off=False, rollout=50, allow_shrink=False))
+    assert flag_file.read_text() == before
+
+
 def test_set_refuses_a_broken_flag_entry(flag_file):
     flag_file.write_text(json.dumps({"priority_flag": "yes"}))
     with pytest.raises(SystemExit):
