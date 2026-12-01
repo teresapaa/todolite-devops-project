@@ -62,24 +62,31 @@ def cmd_status(_args):
 
 def effective(name, user):
     """Same decision as authz.feature_enabled(), for a user outside a request."""
-    from authz import ROLE_PERMISSIONS
-    perms = ROLE_PERMISSIONS.get(user.role, frozenset())
-    b = f"(b={flags.bucket(name, user.id):02d})"
-    if not flags.is_enabled(name):
-        return f"OFF {b}"
-    if f"feature:{name}" not in perms:
-        return "OFF (role)"
-    if "feature:bypass_rollout" in perms:
+    enabled = flags.is_enabled(name)
+    try:
+        rollout = max(0, min(100, int(flags.load_flags()[name].get("rollout", 0))))
+    except (KeyError, TypeError, ValueError):
+        enabled, rollout = False, 0
+    state, bucket = user_state(name, user, enabled, rollout)
+    label = f"(b={bucket:02d})"
+    if state == "on":
+        return f"ON {label}"
+    if state == "admin":
         return "ON (admin)"
-    return f"{flags.variant(name, user.id).upper()} {b}"
+    if state == "off-role":
+        return "OFF (role)"
+    if state == "inactive":
+        return f"OFF (inactive) {label}"
+    return f"OFF {label}"
 
 
 def iter_users():
-    """id/email/role copies, so callers can use them after the session closes."""
+    """Copies callers can use after the session closes. is_active included: a
+    deactivated account is logged out on the server and must not show as ON."""
     from models import User
     with app_context():
         return [
-            SimpleNamespace(id=user.id, email=user.email, role=user.role)
+            SimpleNamespace(id=user.id, email=user.email, role=user.role, is_active=user.is_active)
             for user in User.query.order_by(User.id).all()
         ]
 
@@ -99,10 +106,16 @@ def flag_config(flag_name):
 
 
 def user_state(flag_name, user, enabled, rollout):
-    """'on', 'off', 'admin' or 'off-role', plus the sticky bucket."""
+    """'on', 'off', 'admin', 'off-role' or 'inactive', plus the sticky bucket.
+
+    Same order as the server: a deactivated account counts as logged out,
+    then the kill switch, then the role, then the sticky bucket.
+    """
+    bucket = flags.bucket(flag_name, user.id)
+    if getattr(user, "is_active", True) is False:
+        return "inactive", bucket
     from authz import ROLE_PERMISSIONS
     perms = ROLE_PERMISSIONS.get(user.role, frozenset())
-    bucket = flags.bucket(flag_name, user.id)
     if flag_name in flags.killed_flags() or not enabled:
         return "off", bucket
     if f"feature:{flag_name}" not in perms:
@@ -118,12 +131,15 @@ def rollout_preview(flag_name, new_rollout, users):
     if current is None:
         return None
     enabled, old = current
-    groups = {key: [] for key in ("added", "removed", "stay_on", "stay_off", "admins", "no_role")}
+    groups = {key: [] for key in (
+        "added", "removed", "stay_on", "stay_off", "admins", "no_role", "inactive")}
     for user in users:
         before, bucket = user_state(flag_name, user, enabled, old)
         after, _ = user_state(flag_name, user, enabled, new_rollout)
         row = (user, bucket)
-        if before == "admin" or after == "admin":
+        if before == "inactive" or after == "inactive":
+            groups["inactive"].append(row)
+        elif before == "admin" or after == "admin":
             groups["admins"].append(row)
         elif before == "off-role" or after == "off-role":
             groups["no_role"].append(row)
@@ -156,9 +172,10 @@ def _print_group(title, rows):
 def cmd_plan(args):
     if not 0 <= args.rollout <= 100:
         sys.exit("rollout must be 0-100")
-    preview = rollout_preview(args.flag, args.rollout, iter_users())
-    if preview is None:
+    # Reject a bad flag name before opening the app. A typo must not need a database.
+    if flag_config(args.flag) is None:
         sys.exit(f"no usable flag named {args.flag} in {flags.FLAGS_FILE}")
+    preview = rollout_preview(args.flag, args.rollout, iter_users())
     print(f"{args.flag}: rollout {preview['old']}% -> {args.rollout}%  enabled={preview['enabled']}")
     if preview["killed"]:
         print("FLAGS_KILL lists this flag, so the server keeps it OFF for everyone.")
@@ -173,6 +190,7 @@ def cmd_plan(args):
     _print_group("Stay ON", preview["stay_on"])
     _print_group("Stay OFF", preview["stay_off"])
     _print_group("Admins (bypass rollout)", preview["admins"])
+    _print_group("Inactive (deactivated)", preview["inactive"])
     print("\nNo file was written.")
     print(f"Apply with: python flagctl.py set {args.flag} --rollout {args.rollout}")
 

@@ -23,8 +23,8 @@ def flag_file(tmp_path, monkeypatch):
     return path
 
 
-def user(uid, role="user"):
-    return SimpleNamespace(id=uid, email=f"u{uid}@example.com", role=role)
+def user(uid, role="user", is_active=True):
+    return SimpleNamespace(id=uid, email=f"u{uid}@example.com", role=role, is_active=is_active)
 
 
 def find_id(flag, low, high, start=1):
@@ -81,6 +81,24 @@ def test_plan_says_a_disabled_flag_reaches_nobody(flag_file, capsys, monkeypatch
     out = capsys.readouterr().out
     assert "disabled" in out
     assert "Would turn ON (0)" in out
+
+
+def test_plan_leaves_deactivated_users_off(flag_file, capsys, monkeypatch):
+    """A deactivated account is logged out on the server, so plan must not count it as ON."""
+    added = find_id("priority_flag", 40, 70)
+    stay = find_id("priority_flag", 0, 40)
+    inactive = user(added, is_active=False)
+    monkeypatch.setattr(flagctl, "iter_users", lambda: [inactive])
+
+    flagctl.cmd_plan(SimpleNamespace(flag="priority_flag", rollout=70))
+
+    out = capsys.readouterr().out
+    assert "Would turn ON (0)" in out
+    assert "Inactive (deactivated) (1)" in out
+    assert f"u{added}@example.com" in out
+    bucket = flags.bucket("priority_flag", stay)
+    assert flagctl.effective("priority_flag", user(stay, is_active=False)) == f"OFF (inactive) (b={bucket:02d})"
+    assert flagctl.effective("priority_flag", user(stay)).startswith("ON ")
 
 
 def test_plan_unknown_flag_does_not_write(flag_file):
