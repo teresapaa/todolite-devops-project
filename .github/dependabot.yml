@@ -5,9 +5,21 @@ updates:
     schedule:
       interval: weekly
     groups:
-      minor-and-patch:
+      # Dev tools get their own group: a tool upgrade that breaks lint or tests
+      # must not block the security fixes for the packages we ship.
+      dev-tools:
+        patterns:
+          - "pytest*"
+          - "ruff"
+        update-types:
+          - "minor"
+          - "patch"
+      runtime-minor-and-patch:
         patterns:
           - "*"
+        exclude-patterns:
+          - "pytest*"
+          - "ruff"
         update-types:
           - "minor"
           - "patch"

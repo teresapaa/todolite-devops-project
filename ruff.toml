@@ -1,0 +1,9 @@
+# Lint rules are chosen here on purpose, not by whatever the installed ruff
+# version enables by default. Newer ruff releases (0.16+) turn on more rules
+# (import sorting, pyupgrade, datetime checks), which made every ruff upgrade
+# break CI (Dependabot #7, #11, #19). We keep the rule set the team has used so
+# far and add new rules in their own reviewed PR.
+target-version = "py311"
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
