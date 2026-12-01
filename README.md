@@ -118,11 +118,14 @@ Flagged state stays in the database while the flag is OFF, so switching back los
 
 ```bash
 python flagctl.py status                          # config + ON/OFF per user (sticky bucket)
-python flagctl.py set priority_flag --rollout 20  # gradual rollout
+python flagctl.py plan priority_flag --rollout 70 # who would flip; writes nothing
+python flagctl.py set priority_flag --rollout 20  # gradual rollout (refuses to go down)
 python flagctl.py set priority_flag --on          # enable (keeps rollout)
 python flagctl.py kill priority_flag              # kill switch: OFF for everyone
 python flagctl.py report                          # success + guardrail metrics per variant
 ```
+
+`plan` is read-only. `set` refuses to lower a rollout unless you pass `--allow-shrink`, because a lower percentage turns users OFF and a sticky rollout is only supposed to add people. Run `plan` first so the diff is in the PR, not a surprise after merge.
 
 - `flags.json` is re-read on every request: changes apply without a restart.
 - Emergency kill switch without touching the file: `FLAGS_KILL=priority_flag,empty_state_nudge`
