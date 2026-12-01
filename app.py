@@ -27,6 +27,19 @@ def add_missing_columns():
 
 csrf = CSRFProtect()
 
+# Browser-side defense in depth, sent with every response. The templates load only
+# static/app.js and static/app.css, so the CSP needs no inline or third-party sources.
+# Google login is a plain link plus redirects, so form-action 'self' does not affect it.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+    ),
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
 
 def env_flag(name, default):
     return os.getenv(name, str(default)).strip().lower() in ("1", "true", "yes")
@@ -94,6 +107,13 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
         add_missing_columns()
+
+    @app.after_request
+    def set_security_headers(response):
+        # setdefault: a route that needs a different value can still set its own header.
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
 
     @app.get("/healthz")
     def healthz():

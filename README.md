@@ -64,6 +64,23 @@ at Google, otherwise Google rejects the login).
 - Behind a reverse proxy (TLS termination), wrap the app in Werkzeug's
   `ProxyFix` so the callback URL is built with `https`.
 
+## Security headers
+
+An `after_request` hook in `app.py` adds these headers to every response
+(pages, redirects, errors, static files). A route can still set its own value.
+
+| Header | Value | Protects against |
+|---|---|---|
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'` | injected scripts (XSS), loading code from other hosts |
+| `X-Frame-Options` | `DENY` | clickjacking (older browsers; CSP `frame-ancestors` for new ones) |
+| `X-Content-Type-Options` | `nosniff` | MIME-type sniffing |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | leaking paths and query strings to other sites |
+
+The CSP forbids inline `<script>`, `<style>`, `style="…"` and `on…=` handlers.
+Put JavaScript in `static/app.js` and CSS in `static/app.css`. A test fails if a
+template contains inline code. HSTS is left to the TLS-terminating proxy in
+production.
+
 ## Tests and lint
 
 ```bash
