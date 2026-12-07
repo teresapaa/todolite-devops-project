@@ -1,7 +1,6 @@
-from datetime import datetime
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 from sqlalchemy import desc
-from models import db, Event, Todo
+from models import db, Event, Todo, utcnow
 from metrics import record
 from authz import feature_enabled, get_todo_or_404, require_permission
 
@@ -70,7 +69,7 @@ def create():
             seen = (Event.query.filter_by(name="empty_list_view", flag="empty_state_nudge",
                                           user_id=user_id)
                     .order_by(Event.created_at).first())
-            seconds = (datetime.utcnow() - seen.created_at).total_seconds() if seen else None
+            seconds = (utcnow() - seen.created_at).total_seconds() if seen else None
             record("first_todo", "empty_state_nudge", nudge_variant, user_id, seconds)
     return redirect(url_for("todos.index"))
 
@@ -81,7 +80,7 @@ def complete(todo_id):
     todo = get_todo_or_404(todo_id, "write")
     if not todo.completed:
         todo.completed = True
-        todo.completed_at = datetime.utcnow()
+        todo.completed_at = utcnow()
         db.session.commit()
     return redirect(safe_next())
 
@@ -106,7 +105,7 @@ def flag(todo_id):
 def delete(todo_id):
     user_id = g.user.id
     todo = get_todo_or_404(todo_id, "write")
-    age = (datetime.utcnow() - todo.created_at).total_seconds()
+    age = (utcnow() - todo.created_at).total_seconds()
     db.session.delete(todo)
     db.session.commit()
     if age < FAST_DELETE_SECONDS:
