@@ -1,0 +1,17 @@
+# Coverage settings, used by `pytest --cov` locally and in CI.
+[run]
+source = .
+branch = false
+omit =
+    tests/*
+    .venv/*
+    venv/*
+    # one-off script to fill a demo database, not part of the running app
+    seed.py
+
+[report]
+# CI fails if coverage of the app code drops below this percentage.
+fail_under = 80
+show_missing = true
+skip_covered = false
+precision = 1
