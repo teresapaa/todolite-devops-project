@@ -4,9 +4,9 @@ Demo users get placeholder OIDC subjects, so nobody can sign in as them; they on
 populate the admin area. Real accounts are created on the first Google sign-in.
 Warning: this drops all tables, including real accounts."""
 import random
-from datetime import datetime, timedelta
+from datetime import timedelta
 from app import create_app
-from models import db, Todo, User
+from models import db, Todo, User, utcnow
 
 app = create_app()
 random.seed(42)
@@ -20,7 +20,7 @@ with app.app_context():
         db.session.add(user)
         db.session.flush()
         for index in range(random.randint(5, 10)):
-            created = datetime.utcnow() - timedelta(days=random.randint(1, 14))
+            created = utcnow() - timedelta(days=random.randint(1, 14))
             completed = random.choice([False, False, True])
             db.session.add(Todo(
                 user_id=user.id,
@@ -28,7 +28,7 @@ with app.app_context():
                 priority=random.randint(1, 5),
                 completed=completed,
                 created_at=created,
-                completed_at=(min(created + timedelta(days=random.randint(0, 10)), datetime.utcnow())
+                completed_at=(min(created + timedelta(days=random.randint(0, 10)), utcnow())
                               if completed else None),
             ))
     db.session.commit()
