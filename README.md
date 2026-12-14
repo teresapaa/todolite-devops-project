@@ -88,6 +88,19 @@ ruff check .
 pytest
 ```
 
+### Test coverage
+
+```bash
+pytest --cov                      # table with coverage per file and missing lines
+pytest --cov --cov-report=html    # open htmlcov/index.html for a line-by-line view
+```
+
+- Settings live in `.coveragerc`. Tests and `seed.py` (demo data script) are not counted.
+- CI runs the tests with coverage on every push and pull request and **fails if
+  coverage of the app code drops below 80 %** (`fail_under` in `.coveragerc`).
+- Each CI run shows the coverage table on its summary page and uploads the
+  report (`coverage.xml` + HTML) as the build artifact `coverage-report`.
+
 ## Demo data
 
 Run `python seed.py` to reset the database and seed 20 demo users (`demo1` to

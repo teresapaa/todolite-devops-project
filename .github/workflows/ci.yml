@@ -16,7 +16,29 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - run: ruff check .
-      - run: pytest        # tests pass their own throwaway secrets and mock Google
+      - name: Run tests with coverage
+        # tests pass their own throwaway secrets and mock Google;
+        # fails if app coverage drops below fail_under in .coveragerc
+        run: pytest --cov --cov-report=term-missing --cov-report=xml --cov-report=html
+      - name: Add coverage summary to the run page
+        if: always()
+        run: |
+          if [ -f .coverage ]; then
+            echo '## Test coverage' >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            coverage report --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage-report
+          path: |
+            coverage.xml
+            htmlcov/
+          if-no-files-found: ignore
+          retention-days: 14
 
   secrets-smoke-test:
     # Shows how the pipeline injects a secret: only on main, only from the
