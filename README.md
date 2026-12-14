@@ -149,7 +149,12 @@ python flagctl.py report                          # success + guardrail metrics 
 - `flags.json` is re-read on every request: changes apply without a restart.
 - Emergency kill switch without touching the file: `FLAGS_KILL=priority_flag,empty_state_nudge`
   (PowerShell: `$env:FLAGS_KILL="priority_flag"; python app.py`).
-- `GET /healthz` shows what the running server sees (enabled, rollout, killed).
+- `GET /healthz` shows what the running server sees (enabled, rollout, killed). The
+  rollout is the clamped value the server uses (150 in the file shows as 100), and
+  `flagctl status` marks a hand-edited or invalid entry instead of crashing.
+- `tests/test_rollout_rehearsal.py` runs the whole operator sequence (ramp up, plan,
+  kill, restore, env kill, broken file) through flagctl and the server over HTTP.
+  [`docs/demo-runbook.md`](docs/demo-runbook.md) is the same sequence as a demo script.
 - Broken or missing `flags.json` → every flag is OFF (fail closed), the app keeps running.
 - Normal changes to `flags.json` go through a pull request; CI runs
   `tests/test_experiment_flags.py`, which also validates the shipped file.

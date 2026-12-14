@@ -43,8 +43,17 @@ def cmd_status(_args):
     print(f"FLAGS_KILL: {', '.join(sorted(killed)) or '(none)'}\n")
     print(f"{'flag':<20}{'enabled':<10}{'rollout':<10}state")
     for name, cfg in data.items():
-        state = "KILLED (env)" if name in killed else ("live" if cfg.get("enabled") else "off")
-        print(f"{name:<20}{str(cfg.get('enabled')):<10}{str(cfg.get('rollout')) + '%':<10}{state}")
+        # Show what the server uses, not the raw file: status is the tool you run when
+        # something is wrong, so it must not crash on a hand-edited file.
+        if not isinstance(cfg, dict):
+            print(f"{name:<20}{'-':<10}{'-':<10}INVALID: not an object, the server treats it as OFF")
+            continue
+        state = "KILLED (env)" if name in killed else ("live" if cfg.get("enabled") is True else "off")
+        rollout = flags.clamp_rollout(cfg)
+        raw = cfg.get("rollout", 0)
+        if type(raw) is not int or raw != rollout:
+            state += f"  (file rollout {raw!r}, server uses {rollout}%)"
+        print(f"{name:<20}{str(cfg.get('enabled')):<10}{str(rollout) + '%':<10}{state}")
 
     from models import User
     with app_context():

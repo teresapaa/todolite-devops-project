@@ -118,12 +118,15 @@ def create_app(test_config=None):
     @app.get("/healthz")
     def healthz():
         # Lets the operator confirm what the running server sees, e.g. after a kill switch.
-        from flags import killed_flags, load_flags
+        # Same values the server decides with: a broken rollout shows as the clamped number
+        # and a flag that is not an object shows as off, instead of the raw file content.
+        from flags import clamp_rollout, killed_flags, load_flags
         killed = killed_flags()
         return jsonify(status="ok", flags={
-            name: {"enabled": cfg.get("enabled") is True and name not in killed,
-                   "rollout": cfg.get("rollout", 0), "killed": name in killed}
-            for name, cfg in load_flags().items() if isinstance(cfg, dict)
+            name: {"enabled": isinstance(cfg, dict) and cfg.get("enabled") is True
+                   and name not in killed,
+                   "rollout": clamp_rollout(cfg), "killed": name in killed}
+            for name, cfg in load_flags().items()
         })
 
     @app.errorhandler(500)

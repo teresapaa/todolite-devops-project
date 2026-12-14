@@ -9,6 +9,7 @@ import pytest
 
 import flagctl
 import flags
+from conftest import create_user
 
 
 @pytest.fixture
@@ -162,6 +163,27 @@ def test_set_refuses_to_change_a_broken_rollout(flag_file):
         flagctl.cmd_set(SimpleNamespace(
             flag="priority_flag", on=False, off=False, rollout=50, allow_shrink=False))
     assert flag_file.read_text() == before
+
+
+def test_status_survives_a_hand_edited_file_and_shows_what_the_server_uses(
+        flag_file, capsys, monkeypatch, app):
+    flag_file.write_text(json.dumps({
+        "priority_flag": True,                                  # not an object
+        "quick_add": {"enabled": "false", "rollout": 150},      # string, out of range
+        "empty_state_nudge": {"enabled": True, "rollout": 40},  # fine
+    }))
+    monkeypatch.setattr(flagctl, "app_context", app.app_context)
+    create_user(app, "alice")
+
+    flagctl.cmd_status(SimpleNamespace())
+
+    rows = {line.split()[0]: line for line in capsys.readouterr().out.splitlines() if line.strip()}
+    assert "INVALID" in rows["priority_flag"]
+    assert "100%" in rows["quick_add"] and "server uses 100%" in rows["quick_add"]
+    assert "live" not in rows["quick_add"], '"false" is not True: the server keeps it off'
+    assert "live" in rows["empty_state_nudge"]
+    assert "server uses" not in rows["empty_state_nudge"]
+    assert "alice@example.com" in rows
 
 
 def test_set_refuses_a_broken_flag_entry(flag_file):

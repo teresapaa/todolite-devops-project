@@ -55,13 +55,21 @@ def is_enabled(flag_name):
     return isinstance(flag, dict) and flag.get("enabled") is True
 
 
-def rollout(flag_name):
-    """The flag's rollout clamped to 0-100. Missing or broken → 0 (fail closed)."""
-    flag = load_flags().get(flag_name)
+def clamp_rollout(cfg):
+    """The rollout a flag config really gets: 0-100. Missing or broken → 0 (fail closed).
+
+    The server, /healthz and flagctl all read the rollout through this, so an operator
+    never sees a number the server does not use (e.g. 150 in the file is served as 100).
+    """
     try:
-        return max(0, min(100, int(flag.get("rollout", 0))))
+        return max(0, min(100, int(cfg.get("rollout", 0))))
     except (AttributeError, TypeError, ValueError):
         return 0
+
+
+def rollout(flag_name):
+    """The flag's rollout clamped to 0-100. Missing or broken → 0 (fail closed)."""
+    return clamp_rollout(load_flags().get(flag_name))
 
 
 def is_on(flag_name, user_id):
